@@ -89,9 +89,7 @@ export function montar(contenedor) {
   const errorFoto = el("p", { clase: "ayuda error", role: "alert" });
 
   // ---- formulario
-  // La cuenta de OXXO es la del dueño: solo los administradores la usan.
-  const disponibles = Object.entries(COMERCIOS).filter(([valor]) => valor !== "oxxo" || cuenta.admin);
-  const chips = disponibles.map(([valor, texto]) => el("button", {
+  const chips = Object.entries(COMERCIOS).map(([valor, texto]) => el("button", {
     type: "button", clase: "chip", "aria-pressed": "false", "data-comercio": valor,
     on: { click: () => elegirComercio(valor) },
   }, texto));
@@ -199,12 +197,8 @@ export function montar(contenedor) {
       estadoTexto.textContent = "Ticket leído";
     }
     zona.classList.remove("leyendo");
-    const disponible = disponibles.some(([valor]) => valor === leido.comercio_clave);
-    elegirComercio(disponible ? leido.comercio_clave : "");
+    elegirComercio(COMERCIOS[leido.comercio_clave] ? leido.comercio_clave : "");
     if (leido.comercio_clave === "otro") error.textContent = "Comercio no soportado; elige uno o captura a mano.";
-    else if (leido.comercio_clave && COMERCIOS[leido.comercio_clave] && !disponible) {
-      error.textContent = `${COMERCIOS[leido.comercio_clave]} todavía no está disponible para tu cuenta.`;
-    }
     if (comercio) reproducir(campos, "llenar");
   }
 

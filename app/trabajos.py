@@ -69,6 +69,7 @@ class Trabajo:
         self.origen = None                # quién lo pidió (p. ej. {"chat": id} de Telegram)
         self.datos = None                 # DatosFiscales vigentes al crearlo; no cambian después
         self.usuario_id = None            # dueño del trabajo (None = modo de un solo usuario)
+        self.credenciales = None          # (usuario, contraseña) del portal; None = las del servidor
         self._respuesta = None
         self._hay_respuesta = threading.Event()
         self._cancelar = threading.Event()
@@ -169,7 +170,7 @@ class GestorTrabajos:
 
     # ------------------------------------------------------------- API pública
 
-    def crear(self, tipo, solicitud=None, origen=None, usuario_id=None, datos=None):
+    def crear(self, tipo, solicitud=None, origen=None, usuario_id=None, datos=None, credenciales=None):
         """Sin `datos`, el trabajo es del dueño del servicio."""
         self.limpiar_viejos()
         if datos is None:
@@ -193,6 +194,7 @@ class GestorTrabajos:
             t.origen = origen  # antes de arrancar el hilo, para que los oyentes lo vean
             t.datos = datos
             t.usuario_id = usuario_id
+            t.credenciales = credenciales
             self.trabajos[t.id] = t
         threading.Thread(target=self._correr, args=(t,), daemon=True, name=f"trabajo-{t.id}").start()
         return t
@@ -306,8 +308,9 @@ class GestorTrabajos:
                         # Si el portal abre el PDF/XML en otra pestaña, también se captura.
                         ctx.on("page", lambda p: p.on("download", guardar_descarga))
                         if isinstance(t.solicitud, SolicitudOxxo):
-                            flujo = FlujoOxxo(page, t.datos, ui, self.ajustes.oxxo_usuario,
-                                              self.ajustes.oxxo_password)
+                            usuario, password = t.credenciales or (self.ajustes.oxxo_usuario,
+                                                                   self.ajustes.oxxo_password)
+                            flujo = FlujoOxxo(page, t.datos, ui, usuario, password)
                         elif isinstance(t.solicitud, SolicitudHeb):
                             flujo = FlujoHeb(page, t.datos, ui)
                         else:
@@ -334,6 +337,7 @@ class GestorTrabajos:
                 t.error = f"Error inesperado: {type(e).__name__}: {e}"[:2000]
             finally:
                 t.pregunta = None
+                t.credenciales = None     # la contraseña del portal no se queda en memoria
                 t.actualizado = _ahora()
                 (t.dir / "estado.json").write_text(
                     json.dumps(t.a_dict(), ensure_ascii=False, indent=2), encoding="utf-8")

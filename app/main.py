@@ -198,6 +198,16 @@ class Respuesta(BaseModel):
 
 # ------------------------------------------------------------------ rutas
 
+def _credencial_oxxo(actor):
+    """Cuenta de OXXO del usuario; si no guardó una, la del servidor (solo administradores)."""
+    propia = cuentas.credencial_para_facturar(actor, "oxxo")
+    if propia is not None:
+        return propia
+    if actor.admin:
+        return None                     # el trabajo usa OXXO_USUARIO / OXXO_PASSWORD
+    raise ErrorCuenta(409, "Guarda tu cuenta de OXXO en Datos fiscales para facturar tickets de OXXO.")
+
+
 def _crear(actor, tipo, solicitud=None, perfil_id=None):
     """Crea un trabajo y traduce los errores de creación a respuestas HTTP. Con cuentas de
     usuario, el trabajo es del usuario y usa su RFC; sin ellas, del dueño (como antes)."""
@@ -205,7 +215,9 @@ def _crear(actor, tipo, solicitud=None, perfil_id=None):
         if actor.id is None:
             return gestor.crear(tipo, solicitud).a_dict()
         datos = cuentas.datos_de(actor, perfil_id)
-        return gestor.crear(tipo, solicitud, usuario_id=actor.id, datos=datos).a_dict()
+        credenciales = _credencial_oxxo(actor) if isinstance(solicitud, SolicitudOxxo) else None
+        return gestor.crear(tipo, solicitud, usuario_id=actor.id, datos=datos,
+                            credenciales=credenciales).a_dict()
     except ErrorCuenta as e:
         raise HTTPException(e.status, e.mensaje)
     except (PerfilNoDisponible, BaseNoDisponible) as e:
@@ -283,9 +295,7 @@ def crear_factura(body: NuevaFactura, actor: Actor = Depends(actor_actual)):
 def crear_factura_oxxo(body: NuevaFacturaOxxo, actor: Actor = Depends(actor_actual)):
     """Factura un ticket de OXXO. Se detiene a confirmar ANTES de 'Continuar', que en OXXO
     puede generar la factura de inmediato. El avance se ve con GET /facturas/{id}.
-    La cuenta de OXXO es la del dueño: solo los administradores pueden usarla."""
-    if not actor.admin:
-        raise HTTPException(403, "OXXO todavía no está disponible para tu cuenta.")
+    Con cuentas de usuario se usa la cuenta de OXXO del usuario (PUT /credenciales/oxxo)."""
     sol = SolicitudOxxo(fecha=body.fecha, folio=body.folio, id_venta=body.id_venta.upper(),
                         total=round(body.total, 2), uso_cfdi=body.uso_cfdi)
     return _crear(actor, "factura", sol, body.perfil_id)

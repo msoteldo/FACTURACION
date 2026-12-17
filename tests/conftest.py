@@ -43,6 +43,7 @@ os.environ.update({
     "HEB_URL": f"http://127.0.0.1:{_servidor.server_port}/heb/cli/invoice-create/",
     "OXXO_USUARIO": "club@example.com",
     "OXXO_PASSWORD": "secreto",
+    "CLAVE_CIFRADO": "clave-de-cifrado-de-prueba-con-mas-de-32-caracteres",
     "RFC": "CPA010101AB1",
     "CP": "01000",
     "RAZON_SOCIAL": "CLUB DE PADEL DE PRUEBA",

@@ -50,6 +50,10 @@ services:
         generateValue: true   # Render genera uno; no hace falta copiarlo a ningún lado
       - key: TELEGRAM_ALLOWED_CHAT_IDS
         sync: false
+      # Cifra las cuentas de portal (OXXO) que guarda cada usuario. Texto aleatorio de 32+
+      # caracteres; si cambia, cada usuario tiene que volver a escribir su cuenta.
+      - key: CLAVE_CIFRADO
+        sync: false
       # OXXO: cuenta de "usuario frecuente" del portal de facturación
       - key: OXXO_USUARIO
         sync: false

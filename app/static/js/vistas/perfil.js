@@ -138,11 +138,71 @@ function montarUno(contenedor) {
 
 function montarVarios(contenedor) {
   const cuerpo = el("div", { clase: "perfiles" });
+  const oxxo = el("div", { clase: "perfiles" });
   contenedor.append(
     el("h1", {}, "Datos fiscales"),
     el("p", { clase: "subtitulo" }, "Tus RFC. Al facturar eliges con cuál; el predeterminado ya viene elegido."),
-    cuerpo);
+    cuerpo,
+    el("h2", { clase: "seccion" }, "Cuenta de OXXO"),
+    oxxo);
   lista();
+  cuentaOxxo();
+
+  // OXXO factura con una cuenta de "usuario frecuente" de su portal. Cada quien guarda la suya;
+  // la contraseña se guarda cifrada y nunca se vuelve a mostrar.
+  async function cuentaOxxo() {
+    let estado;
+    try {
+      estado = await api("GET", "/credenciales/oxxo");
+    } catch (e) {
+      if (e.status !== 401) avisar(e.message, "error");
+      return;
+    }
+    const usuario = el("input", { id: "oxxo-usuario", type: "text", autocomplete: "off", value: estado.usuario, required: true });
+    const clave = el("input", { id: "oxxo-password", type: "password", autocomplete: "new-password", required: true,
+      placeholder: estado.configurada ? "Guardada · escribe otra para cambiarla" : "" });
+    const error = el("p", { clase: "ayuda error", role: "alert" });
+    vaciar(oxxo, el("form", { clase: "tarjeta datos", novalidate: true, on: { submit: guardar } },
+      el("p", { clase: "ayuda" }, estado.configurada
+        ? `Facturas de OXXO con la cuenta ${estado.usuario}.`
+        : "Para facturar tickets de OXXO, escribe tu cuenta del portal de facturación de OXXO (usuario frecuente)."),
+      el("div", { clase: "rejilla" },
+        el("div", { clase: "campo" }, el("label", { for: "oxxo-usuario" }, "Usuario de OXXO"), usuario),
+        el("div", { clase: "campo" }, el("label", { for: "oxxo-password" }, "Contraseña de OXXO"), clave)),
+      error,
+      el("div", { clase: "acciones" },
+        el("button", { type: "submit", clase: "btn sec" }, estado.configurada ? "Cambiar cuenta" : "Guardar cuenta"),
+        estado.configurada ? el("button", { type: "button", clase: "btn sec", on: { click: quitar } }, "Quitar") : null)));
+
+    async function guardar(evento) {
+      evento.preventDefault();
+      error.textContent = "";
+      if (!usuario.value.trim() || !clave.value) {
+        error.textContent = "Escribe el usuario y la contraseña de OXXO.";
+        return;
+      }
+      try {
+        await api("PUT", "/credenciales/oxxo", { usuario: usuario.value.trim(), password: clave.value });
+        avisar("Cuenta de OXXO guardada.");
+        cuentaOxxo();
+      } catch (e) {
+        error.textContent = e.message;
+      }
+    }
+
+    async function quitar() {
+      const si = await confirmar({ titulo: "¿Quitar tu cuenta de OXXO?", texto: "Ya no podrás facturar tickets de OXXO hasta que la escribas de nuevo.",
+        aceptar: "Quitar" });
+      if (!si) return;
+      try {
+        await api("DELETE", "/credenciales/oxxo");
+        avisar("Cuenta de OXXO quitada.");
+        cuentaOxxo();
+      } catch (e) {
+        avisar(e.message, "error");
+      }
+    }
+  }
 
   async function lista() {
     let perfiles;

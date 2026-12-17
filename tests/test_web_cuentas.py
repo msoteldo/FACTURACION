@@ -36,7 +36,7 @@ def test_activar_invitar_y_primer_acceso(base_sqlite, pagina_con_sesion, app_url
     expect(otro).to_have_url(re.compile("#/perfil$"))
     expect(otro.get_by_role("link", name="Usuarios")).to_be_hidden()
 
-    # Agrega su RFC y lo ve en Nueva factura; OXXO no está disponible para su cuenta.
+    # Agrega su RFC y lo ve en Nueva factura.
     otro.get_by_role("button", name="Agregar RFC").click()
     for id_, valor in PERFIL.items():
         otro.locator(f"#perfil-{id_}").fill(valor)
@@ -45,7 +45,14 @@ def test_activar_invitar_y_primer_acceso(base_sqlite, pagina_con_sesion, app_url
     expect(otro.get_by_text("Predeterminado", exact=True)).to_be_visible()
     otro.goto(app_url + "#/nueva")
     expect(otro.get_by_label("Facturar a (RFC)")).to_have_value(re.compile(r"\d+"))
-    expect(otro.get_by_role("button", name="OXXO")).to_have_count(0)
+    expect(otro.get_by_role("button", name="OXXO")).to_be_visible()
+    # Guarda su cuenta de OXXO; la contraseña no se vuelve a mostrar.
+    otro.goto(app_url + "#/perfil")
+    otro.get_by_label("Usuario de OXXO").fill("contador@oxxo.mx")
+    otro.get_by_label("Contraseña de OXXO").fill("clave-oxxo-1")
+    otro.get_by_role("button", name="Guardar cuenta").click()
+    expect(otro.get_by_text("Facturas de OXXO con la cuenta contador@oxxo.mx.")).to_be_visible()
+    expect(otro.get_by_label("Contraseña de OXXO")).to_have_value("")
     otro.context.close()
 
 

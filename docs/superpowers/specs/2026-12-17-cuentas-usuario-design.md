@@ -12,7 +12,11 @@
   la contraseña.
 - **Varios RFC por usuario**, uno predeterminado. Al facturar se elige el RFC (`perfil_id`).
 - **Telegram y `X-API-Key`** actúan como el primer administrador activo (el dueño).
-- **OXXO** usa la cuenta global del dueño: solo administradores.
+- **OXXO por usuario.** Cada usuario guarda su cuenta del portal de OXXO (`/credenciales/oxxo`). La
+  contraseña se cifra con Fernet usando una clave derivada de `CLAVE_CIFRADO`; la API nunca la
+  devuelve y el trabajo la borra de memoria al terminar. Sin cuenta: 409. Un admin sin cuenta propia
+  usa `OXXO_USUARIO` / `OXXO_PASSWORD` del servidor. Si cambia `CLAVE_CIFRADO`, hay que volver a
+  escribirla.
 
 ## Transición
 
@@ -33,5 +37,5 @@ no existe. El candado de "ticket duplicado" es por usuario.
 
 ## Fuera de alcance
 
-Cobro, registro abierto, Telegram por usuario, OXXO por usuario (credenciales cifradas), historial
+Cobro, registro abierto, Telegram por usuario, historial
 persistente de trabajos y envío de correos.
