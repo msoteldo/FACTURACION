@@ -27,6 +27,7 @@ import requests
 from . import extraccion
 from .portal_heb import SolicitudHeb
 from .portal_oxxo import SolicitudOxxo
+from .cuentas import BaseNoDisponible, ErrorCuenta
 from .perfil import PerfilNoDisponible
 from .portal_walmart import SolicitudFactura
 from .trabajos import DatosIncompletos
@@ -379,7 +380,7 @@ class BotFacturacion:
             t = self.gestor.crear("factura", sol, origen={"chat": chat})
         except DatosIncompletos as e:
             return self.enviar(chat, f"Faltan datos fiscales en el servidor: {_e(e.faltantes)}")
-        except (ValueError, PerfilNoDisponible) as e:
+        except (ValueError, PerfilNoDisponible, BaseNoDisponible, ErrorCuenta) as e:
             return self.enviar(chat, f"⚠️ {_e(e)}")
         self.pendientes.pop(chat, None)
         self.trabajo_de_chat[chat] = t.id
@@ -397,7 +398,7 @@ class BotFacturacion:
             t = self.gestor.crear("factura", sol, origen={"chat": chat})
         except DatosIncompletos as e:
             return self.enviar(chat, f"Faltan datos fiscales en el servidor: {_e(e.faltantes)}")
-        except (ValueError, PerfilNoDisponible) as e:
+        except (ValueError, PerfilNoDisponible, BaseNoDisponible, ErrorCuenta) as e:
             return self.enviar(chat, f"⚠️ {_e(e)}")
         self.pendientes.pop(chat, None)
         self.trabajo_de_chat[chat] = t.id
@@ -418,7 +419,7 @@ class BotFacturacion:
             t = self.gestor.crear("factura", sol, origen={"chat": chat})
         except DatosIncompletos as e:
             return self.enviar(chat, f"Faltan datos fiscales en el servidor: {_e(e.faltantes)}")
-        except (ValueError, PerfilNoDisponible) as e:
+        except (ValueError, PerfilNoDisponible, BaseNoDisponible, ErrorCuenta) as e:
             return self.enviar(chat, f"⚠️ {_e(e)}")
         self.pendientes.pop(chat, None)
         self.trabajo_de_chat[chat] = t.id

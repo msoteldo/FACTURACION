@@ -141,3 +141,27 @@
 .boton-texto { display: inline-block; transition: opacity 120ms ease, filter 120ms ease; }
 .boton-texto.cambiando { opacity: 0.4; filter: blur(2px); }
 .guardar { min-width: 140px; }
+
+/* ---------- cuentas: usuarios, RFC, enlaces ---------- */
+.lista-pasos { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: var(--soft); }
+.casilla { display: flex; align-items: center; gap: 8px; grid-column: 1 / -1; }
+.usuarios-lista { margin-top: 18px; max-width: 780px; overflow-x: auto; }
+.tabla { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
+.tabla th, .tabla td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.tabla th { font-weight: 600; color: var(--soft); font-size: 0.9em; }
+.tabla tr:last-child td { border-bottom: 0; }
+.acciones-fila { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.enlace-generado { margin-top: 18px; max-width: 780px; display: grid; gap: 10px; }
+.enlace-generado p { margin: 0; }
+.enlace-copiar { display: flex; gap: 8px; }
+.enlace-copiar input { flex: 1; min-width: 0; }
+.perfiles { max-width: 780px; display: grid; gap: 14px; }
+.lista-perfiles { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.perfil-tarjeta { display: grid; gap: 4px; }
+.perfil-tarjeta p { margin: 0; }
+.perfil-tarjeta .acciones { margin-top: 8px; }
+.perfil-titulo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.etiqueta { font-size: 0.8em; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-soft-ink); }
+.perfiles .vacio { display: grid; gap: 12px; justify-items: start; }
+.perfiles .vacio p { margin: 0; }
+.formulario-ticket > .campo { margin-bottom: 14px; }

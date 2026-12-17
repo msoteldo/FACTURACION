@@ -34,7 +34,7 @@ main#vista {
 }
 main#vista.entrando { animation: vista-entra var(--dur-vista) ease both; }
 @keyframes vista-entra { from { opacity: 0; } }
-#aviso-servidor { max-width: 1100px; margin: 12px auto 0; }
+#aviso-servidor, #aviso-cuentas { max-width: 1100px; margin: 12px auto 0; }
 
 /* ---------- entrar: el boleto sale de la ranura ---------- */
 .login {

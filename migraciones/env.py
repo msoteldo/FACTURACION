@@ -6,6 +6,7 @@ from alembic import context
 from sqlalchemy import create_engine, pool
 
 from app.db import normalizar_url
+import app.cuentas  # noqa: F401  (registra sus tablas en Base.metadata)
 from app.perfil import Base
 
 if context.config.config_file_name is not None:

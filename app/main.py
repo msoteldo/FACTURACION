@@ -26,8 +26,9 @@ from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, EmailStr, Field
 from starlette.concurrency import run_in_threadpool
 
-from . import db, extraccion, perfil, sesion
+from . import cuentas, db, extraccion, perfil, rutas_cuentas, sesion
 from .config import Ajustes
+from .cuentas import Actor, BaseNoDisponible, ErrorCuenta
 from .perfil import PerfilNoDisponible, obtener_datos
 from .portal_heb import SolicitudHeb
 from .portal_oxxo import SolicitudOxxo
@@ -40,7 +41,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 ajustes = Ajustes.desde_env()
 if ajustes.database_url:
     db.iniciar(ajustes.database_url)
-gestor = GestorTrabajos(ajustes, obtener_datos)
+gestor = GestorTrabajos(ajustes, cuentas.datos_dueno, cuentas.id_dueno)
 
 bot = None
 if ajustes.telegram_token:
@@ -106,25 +107,51 @@ async def headers_de_seguridad(request: Request, call_next):
 
 
 
-def requiere_api_key(request: Request, clave: Optional[str] = Security(api_key_header)):
-    """Acepta el header X-API-Key (curl, bot) o la cookie de la webapp."""
+def _actor_de_cookie(request):
+    leido = sesion.leer_token(request.cookies.get(sesion.COOKIE), ajustes.api_key, time.time())
+    if leido is None:
+        return None
+    usuario_id, version = leido
+    multi = cuentas.multiusuario()
+    if usuario_id == 0:
+        # Sesión del modo de un solo usuario: deja de valer en cuanto hay cuentas.
+        return None if multi else cuentas.DUENO_UNICO
+    return cuentas.actor_por_sesion(usuario_id, version) if multi else None
+
+
+def actor_actual(request: Request, clave: Optional[str] = Security(api_key_header)) -> Actor:
+    """Quién hace la petición: el header X-API-Key (curl, bot) actúa como el dueño; la cookie
+    de la webapp, como el usuario que inició sesión."""
     if not ajustes.api_key:
         raise HTTPException(503, "El servidor no tiene API_KEY configurada; se rechazan todas las solicitudes.")
     clave = sesion.limpiar_clave(clave)
-    if clave and secrets.compare_digest(clave.encode(), ajustes.api_key.encode()):
-        return
-    if sesion.token_valido(request.cookies.get(sesion.COOKIE), ajustes.api_key, time.time()):
-        # Un formulario de otro sitio no puede mandar este header: segunda barrera contra CSRF
-        # (la primera es SameSite=Strict).
-        if request.method not in ("GET", "HEAD") and request.headers.get("x-requested-with") != "fetch":
-            raise HTTPException(403, "Falta el header X-Requested-With: fetch.")
-        return
-    raise HTTPException(401, "X-API-Key inválida o ausente.")
+    try:
+        if clave and secrets.compare_digest(clave.encode(), ajustes.api_key.encode()):
+            return cuentas.actor_dueno()       # sin cookie no hay CSRF: no se pide el header
+        actor = _actor_de_cookie(request)
+    except BaseNoDisponible as e:
+        raise HTTPException(503, str(e))
+    except ErrorCuenta as e:
+        raise HTTPException(e.status, e.mensaje)
+    if actor is None:
+        raise HTTPException(401, "X-API-Key inválida o ausente.")
+    # Un formulario de otro sitio no puede mandar este header: segunda barrera contra CSRF
+    # (la primera es SameSite=Strict).
+    if request.method not in ("GET", "HEAD") and request.headers.get("x-requested-with") != "fetch":
+        raise HTTPException(403, "Falta el header X-Requested-With: fetch.")
+    return actor
 
 
-protegido = [Depends(requiere_api_key)]
+def solo_admin(actor: Actor = Depends(actor_actual)):
+    if not actor.admin:
+        raise HTTPException(403, "Solo un administrador puede hacer esto.")
+
+
+protegido = [Depends(actor_actual)]
 app.include_router(perfil.router, dependencies=protegido)
 app.include_router(sesion.crear_router(lambda: ajustes.api_key))
+app.include_router(rutas_cuentas.crear_router(actor_actual, solo_admin, lambda: ajustes.api_key,
+                                              obtener_datos))
 
 
 # ------------------------------------------------------------------ modelos
@@ -140,6 +167,8 @@ class NuevaFactura(BaseModel):
                          "05 = Monedero electrónico (si el portal no pide forma de pago, se ignora)")
     metodo_entrega: Literal["email", "descarga"] = "email"
     correo_alterno: Optional[EmailStr] = None
+    perfil_id: Optional[int] = Field(None, description="RFC con el que se factura (con cuentas de usuario); "
+                                                       "sin él, el predeterminado")
 
 
 class NuevaFacturaOxxo(BaseModel):
@@ -148,6 +177,8 @@ class NuevaFacturaOxxo(BaseModel):
     id_venta: str = Field(..., pattern=r"^[A-Za-z0-9]{1,12}$", description="ID= del ticket")
     total: float = Field(..., gt=0, description="Total del ticket")
     uso_cfdi: Literal["G01", "G03"]
+    perfil_id: Optional[int] = Field(None, description="RFC con el que se factura (con cuentas de usuario); "
+                                                       "sin él, el predeterminado")
 
 
 class NuevaFacturaHeb(BaseModel):
@@ -156,6 +187,8 @@ class NuevaFacturaHeb(BaseModel):
     fecha: date = Field(..., description="Fecha de compra (AAAA-MM-DD)")
     total: float = Field(..., gt=0, description="Venta total del ticket")
     uso_cfdi: Literal["G01", "G03"]
+    perfil_id: Optional[int] = Field(None, description="RFC con el que se factura (con cuentas de usuario); "
+                                                       "sin él, el predeterminado")
 
 
 class Respuesta(BaseModel):
@@ -165,11 +198,17 @@ class Respuesta(BaseModel):
 
 # ------------------------------------------------------------------ rutas
 
-def _crear(tipo, solicitud=None):
-    """Crea un trabajo y traduce los errores de creación a respuestas HTTP."""
+def _crear(actor, tipo, solicitud=None, perfil_id=None):
+    """Crea un trabajo y traduce los errores de creación a respuestas HTTP. Con cuentas de
+    usuario, el trabajo es del usuario y usa su RFC; sin ellas, del dueño (como antes)."""
     try:
-        return gestor.crear(tipo, solicitud).a_dict()
-    except PerfilNoDisponible as e:
+        if actor.id is None:
+            return gestor.crear(tipo, solicitud).a_dict()
+        datos = cuentas.datos_de(actor, perfil_id)
+        return gestor.crear(tipo, solicitud, usuario_id=actor.id, datos=datos).a_dict()
+    except ErrorCuenta as e:
+        raise HTTPException(e.status, e.mensaje)
+    except (PerfilNoDisponible, BaseNoDisponible) as e:
         raise HTTPException(503, str(e))
     except DatosIncompletos as e:
         raise HTTPException(503, f"Faltan datos fiscales: {e.faltantes}")
@@ -183,18 +222,27 @@ def salud():
     return {"ok": True}
 
 
-@app.get("/sesion", dependencies=protegido)
-def ver_sesion():
-    """La webapp lo usa para saber si sigue con sesión (no toca la base)."""
-    return {"ok": True}
+@app.get("/sesion")
+def ver_sesion(actor: Actor = Depends(actor_actual)):
+    """La webapp lo usa para saber si sigue con sesión y quién es."""
+    try:
+        multi = cuentas.multiusuario()
+    except BaseNoDisponible as e:
+        raise HTTPException(503, str(e))
+    return {"ok": True, "multiusuario": multi, "email": actor.email, "admin": actor.admin,
+            # Base lista y sin cuentas: el dueño puede activar las cuentas de usuario.
+            "puede_activar_cuentas": db.configurada() and not multi}
 
 
-@app.get("/configuracion", dependencies=protegido)
-def configuracion():
+@app.get("/configuracion")
+def configuracion(actor: Actor = Depends(actor_actual)):
     """Qué falta configurar, sin revelar valores."""
     try:
-        faltantes = gestor.obtener_datos().faltantes()
-    except PerfilNoDisponible as e:
+        datos = gestor.obtener_datos() if actor.id is None else cuentas.datos_de(actor)
+        faltantes = datos.faltantes()
+    except ErrorCuenta:
+        faltantes = ["RFC"]
+    except (PerfilNoDisponible, BaseNoDisponible) as e:
         raise HTTPException(503, str(e))
     return {
         "datos_fiscales_faltantes": faltantes,
@@ -221,56 +269,58 @@ async def extraer_ticket(foto: UploadFile = File(...)):
         raise HTTPException(e.status_http, {"error": e.mensaje, "detalle": e.detalle})
 
 
-@app.post("/facturas", status_code=202, dependencies=protegido)
-def crear_factura(body: NuevaFactura):
+@app.post("/facturas", status_code=202)
+def crear_factura(body: NuevaFactura, actor: Actor = Depends(actor_actual)):
     solicitud = SolicitudFactura(
         tc=body.tc, tr=body.tr, uso_cfdi=body.uso_cfdi, forma_pago=body.forma_pago,
         metodo_entrega=body.metodo_entrega,
         correo_alterno=str(body.correo_alterno) if body.correo_alterno else None,
     )
-    return _crear("factura", solicitud)
+    return _crear(actor, "factura", solicitud, body.perfil_id)
 
 
-@app.post("/facturas/oxxo", status_code=202, dependencies=protegido)
-def crear_factura_oxxo(body: NuevaFacturaOxxo):
+@app.post("/facturas/oxxo", status_code=202)
+def crear_factura_oxxo(body: NuevaFacturaOxxo, actor: Actor = Depends(actor_actual)):
     """Factura un ticket de OXXO. Se detiene a confirmar ANTES de 'Continuar', que en OXXO
-    puede generar la factura de inmediato. El avance se ve con GET /facturas/{id}."""
+    puede generar la factura de inmediato. El avance se ve con GET /facturas/{id}.
+    Solo los trabajos del dueño usan la cuenta de OXXO del servidor; los demás, como invitados."""
     sol = SolicitudOxxo(fecha=body.fecha, folio=body.folio, id_venta=body.id_venta.upper(),
                         total=round(body.total, 2), uso_cfdi=body.uso_cfdi)
-    return _crear("factura", sol)
+    return _crear(actor, "factura", sol, body.perfil_id)
 
 
-@app.post("/facturas/heb", status_code=202, dependencies=protegido)
-def crear_factura_heb(body: NuevaFacturaHeb):
+@app.post("/facturas/heb", status_code=202)
+def crear_factura_heb(body: NuevaFacturaHeb, actor: Actor = Depends(actor_actual)):
     """Factura un ticket de HEB. Se detiene a confirmar ANTES de 'Generar factura', que emite
     la factura de inmediato. El avance se ve con GET /facturas/{id}."""
     sol = SolicitudHeb(sucursal=str(int(body.sucursal)), ticket=body.ticket, fecha=body.fecha,
                        total=round(body.total, 2), uso_cfdi=body.uso_cfdi)
-    return _crear("factura", sol)
+    return _crear(actor, "factura", sol, body.perfil_id)
 
 
-@app.post("/diagnostico/portal", status_code=202, dependencies=protegido)
-def diagnosticar_portal():
+@app.post("/diagnostico/portal", status_code=202, dependencies=[Depends(solo_admin)])
+def diagnosticar_portal(actor: Actor = Depends(actor_actual)):
     """Abre el portal en modo headless y lista campos/botones (equivale a --inspect).
     Sirve para comprobar desde Render que el portal no se comporta distinto en headless."""
-    return _crear("inspeccion")
+    return _crear(actor, "inspeccion")
 
 
-def _trabajo(trabajo_id):
+def _trabajo(trabajo_id, actor):
     t = gestor.obtener(trabajo_id)
-    if t is None:
+    # El trabajo de otro usuario responde igual que uno que no existe.
+    if t is None or t.usuario_id != actor.id:
         raise HTTPException(404, "Trabajo no encontrado (¿el servicio se reinició o ya expiró?).")
     return t
 
 
 @app.get("/facturas/{trabajo_id}", dependencies=protegido)
-def ver_factura(trabajo_id: str):
-    return _trabajo(trabajo_id).a_dict()
+def ver_factura(trabajo_id: str, actor: Actor = Depends(actor_actual)):
+    return _trabajo(trabajo_id, actor).a_dict()
 
 
 @app.post("/facturas/{trabajo_id}/respuesta", dependencies=protegido)
-def responder(trabajo_id: str, body: Respuesta):
-    _trabajo(trabajo_id)
+def responder(trabajo_id: str, body: Respuesta, actor: Actor = Depends(actor_actual)):
+    _trabajo(trabajo_id, actor)
     try:
         gestor.responder(trabajo_id, body.pregunta_id, body.respuesta)
     except ValueError as e:
@@ -279,8 +329,8 @@ def responder(trabajo_id: str, body: Respuesta):
 
 
 @app.post("/facturas/{trabajo_id}/cancelar", dependencies=protegido)
-def cancelar(trabajo_id: str):
-    t = _trabajo(trabajo_id)
+def cancelar(trabajo_id: str, actor: Actor = Depends(actor_actual)):
+    t = _trabajo(trabajo_id, actor)
     if t.facturado:
         raise HTTPException(409, "Ya se dio clic en 'Facturar'; no se puede cancelar.")
     gestor.cancelar(trabajo_id)
@@ -288,8 +338,8 @@ def cancelar(trabajo_id: str):
 
 
 @app.get("/facturas/{trabajo_id}/archivos/{nombre}", dependencies=protegido)
-def descargar(trabajo_id: str, nombre: str):
-    t = _trabajo(trabajo_id)
+def descargar(trabajo_id: str, nombre: str, actor: Actor = Depends(actor_actual)):
+    t = _trabajo(trabajo_id, actor)
     if nombre not in t.archivos and nombre not in t.capturas:
         raise HTTPException(404, "Archivo no encontrado.")
     return FileResponse(t.dir / nombre, filename=nombre)
@@ -314,7 +364,7 @@ async def telegram_webhook(request: Request,
     return {"ok": True}
 
 
-@app.post("/telegram/configurar", dependencies=protegido)
+@app.post("/telegram/configurar", dependencies=[Depends(solo_admin)])
 def telegram_configurar():
     """Registra (o re-registra) el webhook del bot en Telegram."""
     if not bot:

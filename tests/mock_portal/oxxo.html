@@ -40,6 +40,7 @@
   <input id="form:colonia" type="text" disabled>
   <input id="form:dele" type="text" disabled>
   <input id="form:codigo" type="text" disabled>
+  <input id="form:email" type="text" disabled>
   <select id="form:estado_input" disabled><option value="">Selecciona</option>
     <option value="9">CIUDAD DE MEXICO</option><option value="19">NUEVO LEON</option></select>
   <select id="form:selectOneMenuRegFis_input" disabled><option value=""></option>
@@ -78,7 +79,7 @@ function habilitar(id, si) {
 
 function habilitarSeccion2() {
   ["form:rfc", "form:razon", "form:calle", "form:ext", "form:int", "form:colonia", "form:dele",
-   "form:codigo", "form:estado_input", "form:selectOneMenuRegFis_input",
+   "form:codigo", "form:email", "form:estado_input", "form:selectOneMenuRegFis_input",
    "form:selectOneMenuCFDI_input"].forEach(id => habilitar(id, true));
 }
 
@@ -143,6 +144,11 @@ $("form:continuar").onclick = () => setTimeout(() => {
 }, 400);
 
 $("form:generarFactura").onclick = () => setTimeout(() => {
+  if (!$("form:email").value) {                 // sin sesión, OXXO pide el correo de envío
+    const g = document.createElement("div");
+    g.className = "ui-growl-message"; g.textContent = "Correo electrónico requerido";
+    document.body.appendChild(g); return;
+  }
   dialogo(`Vista Previa Verifica tus datos. RFC ${$("form:rfc").value}`,
           [["Si", generar], ["No", null]]);
 }, 300);
