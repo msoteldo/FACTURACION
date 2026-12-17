@@ -50,7 +50,7 @@ class SolicitudOxxo:
     id_venta: str       # ID= (hasta 12 letras/dígitos)
     total: float
     uso_cfdi: str       # "G01" | "G03"
-    metodo_entrega: str = "email"  # OXXO la envía al correo de la cuenta
+    metodo_entrega: str = "email"  # OXXO la envía al correo de la cuenta o al capturado
 
     @property
     def tc(self):
@@ -266,6 +266,11 @@ class FlujoOxxo(FlujoWalmart):
             loc = self.page.locator(_sel(id_))
             if valor and loc.count() and self.habilitado(id_) and not loc.first.input_value().strip():
                 self.escribir(id_, valor)
+        # Sin sesión (invitado), OXXO pide el correo al que envía la factura.
+        if self.datos.email:
+            for loc in self.page.locator("input[id*='mail' i], input[id*='correo' i]").all():
+                if loc.is_visible() and loc.is_enabled() and not loc.input_value().strip():
+                    loc.fill(self.datos.email)
         if self.habilitado("form:estado_input") and not self.texto_select("form:estado"):
             self.pf_select("form:estado", contiene=_norm(self.datos.estado))
         if self.habilitado("form:selectOneMenuRegFis_input"):

@@ -24,7 +24,7 @@ app/
   db.py, perfil.py   datos fiscales editables en Postgres (Neon); sin base se usan los del entorno
   sesion.py          login de la webapp: cookie firmada con una clave derivada de API_KEY
   cuentas.py         cuentas de usuario: usuarios, enlaces de invitación y varios RFC por usuario
-  rutas_cuentas.py   rutas de cuentas: alta inicial, enlaces, /perfiles, /credenciales y /admin/usuarios
+  rutas_cuentas.py   rutas de cuentas: alta inicial, enlaces, /perfiles y /admin/usuarios
   static/            landing (index.html) y app (app/, js/, css/): HTML + JS en módulos, sin build
 migraciones/         migraciones de Alembic (se aplican al arrancar si hay DATABASE_URL)
 tests/               pruebas contra un portal simulado (tests/mock_portal) con Chromium headless
@@ -66,10 +66,9 @@ fiscales actuales pasan a ser su primer RFC. Desde ese momento:
   Si la olvida, el admin genera otro enlace ("Restablecer contraseña"); usarlo cierra sus sesiones.
 - Cada usuario tiene sus RFC (uno predeterminado) y solo ve sus facturas: el trabajo o el RFC de
   otro responde 404, como si no existiera. Un usuario desactivado no puede entrar.
-- OXXO factura con la cuenta de OXXO de cada usuario: se guarda en **Datos fiscales → Cuenta de
-  OXXO**, cifrada con `CLAVE_CIFRADO` (mínimo 32 caracteres, solo en el servidor). La contraseña nunca
-  se vuelve a mostrar. Sin cuenta guardada, OXXO responde 409; un admin sin cuenta propia usa la del
-  servidor (`OXXO_USUARIO` / `OXXO_PASSWORD`).
+- OXXO: solo los trabajos del dueño usan la cuenta del servidor (`OXXO_USUARIO` / `OXXO_PASSWORD`).
+  Los demás usuarios facturan como invitados: la app llena sus datos fiscales y su correo en el
+  formulario, y OXXO manda la factura a ese correo.
 - Las contraseñas se guardan con scrypt (mínimo 10 caracteres); el enlace va en el fragmento de la
   URL y se manda en el cuerpo de la petición, así que no queda en los logs del servidor.
 
@@ -93,7 +92,6 @@ cookie de sesión de la webapp. En `/docs` está Swagger UI (botón **Authorize*
 | GET / PUT | `/perfil` | sin cuentas: datos fiscales vigentes (`origen`: `base` o `entorno`) y editarlos (requiere `DATABASE_URL`) |
 | GET / POST | `/perfiles` | con cuentas: RFC del usuario y agregar uno (`nombre` + datos fiscales) |
 | PUT / DELETE | `/perfiles/{id}` | editar o borrar un RFC; `POST /perfiles/{id}/predeterminado` lo marca por defecto |
-| GET / PUT / DELETE | `/credenciales/oxxo` | con cuentas: cuenta de OXXO del usuario (`{"usuario", "password"}`), cifrada; GET nunca devuelve la contraseña |
 | POST | `/cuenta/inicial` | activa las cuentas: crea la primera cuenta (admin); solo el dueño y una sola vez |
 | POST | `/enlaces/ver`, `/enlaces/usar` | públicos: revisar un enlace de invitación y elegir contraseña con él |
 | GET / POST | `/admin/usuarios` | admin: lista de cuentas e invitar (`{"email", "admin"}` -> enlace de 7 días) |
@@ -132,8 +130,8 @@ curl -H "$K" -H 'Content-Type: application/json' -X POST $URL/facturas/<id>/resp
 `POST /facturas/oxxo` con `{"fecha": "AAAA-MM-DD", "folio": "<Fol_Vta>", "id_venta": "<ID=>",
 "total": 270.00, "uso_cfdi": "G01"}` (o la foto en el bot, que detecta el comercio).
 
-El flujo (`app/portal_oxxo.py`) inicia sesión con la cuenta de OXXO del usuario (con cuentas
-activadas) o con `OXXO_USUARIO` / `OXXO_PASSWORD` si están configurados, llena el ticket, da **Validar Ticket** (no factura), elige tu RFC guardado y se
+El flujo (`app/portal_oxxo.py`) inicia sesión con `OXXO_USUARIO` / `OXXO_PASSWORD` si están
+configurados y el trabajo es del dueño (si no, factura como invitado), llena el ticket, da **Validar Ticket** (no factura), elige tu RFC guardado y se
 detiene a confirmar **antes de "Continuar"**: con sesión iniciada, ese clic generó la factura
 de inmediato en el portal real. OXXO la envía al correo de la cuenta (hasta 4 horas).
 Si OXXO responde "facturado en tienda" o "ticket no encontrado", el trabajo termina con ese error.

@@ -69,7 +69,7 @@ class Trabajo:
         self.origen = None                # quién lo pidió (p. ej. {"chat": id} de Telegram)
         self.datos = None                 # DatosFiscales vigentes al crearlo; no cambian después
         self.usuario_id = None            # dueño del trabajo (None = modo de un solo usuario)
-        self.credenciales = None          # (usuario, contraseña) del portal; None = las del servidor
+        self.cuenta_oxxo = False          # OXXO con la cuenta del servidor (solo trabajos del dueño)
         self._respuesta = None
         self._hay_respuesta = threading.Event()
         self._cancelar = threading.Event()
@@ -170,12 +170,15 @@ class GestorTrabajos:
 
     # ------------------------------------------------------------- API pública
 
-    def crear(self, tipo, solicitud=None, origen=None, usuario_id=None, datos=None, credenciales=None):
+    def crear(self, tipo, solicitud=None, origen=None, usuario_id=None, datos=None):
         """Sin `datos`, el trabajo es del dueño del servicio."""
         self.limpiar_viejos()
         if datos is None:
             datos = self.obtener_datos()
             usuario_id = self.id_dueno()
+        # La cuenta de OXXO del servidor es del dueño: los demás facturan OXXO como invitados
+        # (el portal pide los datos fiscales y el correo en el formulario).
+        cuenta_oxxo = isinstance(solicitud, SolicitudOxxo) and usuario_id == self.id_dueno()
         if tipo == "factura" and datos.faltantes():
             raise DatosIncompletos(datos.faltantes())
         with self._lock:
@@ -194,7 +197,7 @@ class GestorTrabajos:
             t.origen = origen  # antes de arrancar el hilo, para que los oyentes lo vean
             t.datos = datos
             t.usuario_id = usuario_id
-            t.credenciales = credenciales
+            t.cuenta_oxxo = cuenta_oxxo
             self.trabajos[t.id] = t
         threading.Thread(target=self._correr, args=(t,), daemon=True, name=f"trabajo-{t.id}").start()
         return t
@@ -308,9 +311,11 @@ class GestorTrabajos:
                         # Si el portal abre el PDF/XML en otra pestaña, también se captura.
                         ctx.on("page", lambda p: p.on("download", guardar_descarga))
                         if isinstance(t.solicitud, SolicitudOxxo):
-                            usuario, password = t.credenciales or (self.ajustes.oxxo_usuario,
-                                                                   self.ajustes.oxxo_password)
-                            flujo = FlujoOxxo(page, t.datos, ui, usuario, password)
+                            if t.cuenta_oxxo:
+                                flujo = FlujoOxxo(page, t.datos, ui, self.ajustes.oxxo_usuario,
+                                                  self.ajustes.oxxo_password)
+                            else:
+                                flujo = FlujoOxxo(page, t.datos, ui)
                         elif isinstance(t.solicitud, SolicitudHeb):
                             flujo = FlujoHeb(page, t.datos, ui)
                         else:
@@ -337,7 +342,6 @@ class GestorTrabajos:
                 t.error = f"Error inesperado: {type(e).__name__}: {e}"[:2000]
             finally:
                 t.pregunta = None
-                t.credenciales = None     # la contraseña del portal no se queda en memoria
                 t.actualizado = _ahora()
                 (t.dir / "estado.json").write_text(
                     json.dumps(t.a_dict(), ensure_ascii=False, indent=2), encoding="utf-8")

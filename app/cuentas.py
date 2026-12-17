@@ -15,8 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from cryptography.fernet import Fernet, InvalidToken
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint, func, select
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -109,20 +108,6 @@ class Perfil(Base):
         return {"id": self.id, "nombre": self.nombre, "predeterminado": self.predeterminado,
                 "datos": {c: getattr(self, c) or "" for c in CAMPOS},
                 "faltantes": self.a_datos().faltantes()}
-
-
-class CredencialPortal(Base):
-    """Cuenta de un usuario en el portal de un comercio (hoy solo OXXO). La contraseña va cifrada."""
-    __tablename__ = "credenciales_portal"
-    __table_args__ = (UniqueConstraint("usuario_id", "portal", name="credencial_por_portal"),)
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id", ondelete="CASCADE"), index=True)
-    portal: Mapped[str] = mapped_column(String(20))
-    usuario: Mapped[str] = mapped_column(String(254))
-    password_cifrada: Mapped[str] = mapped_column(String(1000))
-    actualizado: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_ahora,
-                                                  onupdate=_ahora)
 
 
 # ------------------------------------------------------------------ contraseñas
@@ -472,69 +457,3 @@ def datos_dueno():
     if actor.id is None:
         return obtener_datos()
     return datos_de(actor)
-
-
-# ------------------------------------------------------------------ cuentas de portal
-
-PORTALES = {"oxxo"}
-
-
-def _fernet():
-    """Cifrado con CLAVE_CIFRADO (cualquier texto largo y aleatorio). Si cambia, las cuentas
-    guardadas ya no se pueden leer y cada usuario tiene que volver a escribirlas."""
-    clave = os.environ.get("CLAVE_CIFRADO", "").strip()
-    if len(clave) < 32:
-        raise ErrorCuenta(503, "El servidor no tiene CLAVE_CIFRADO (mínimo 32 caracteres); "
-                               "no se pueden guardar cuentas de portal.")
-    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(clave.encode()).digest()))
-
-
-def _credencial(s, actor, portal):
-    return s.scalar(select(CredencialPortal).where(CredencialPortal.usuario_id == actor.id,
-                                                   CredencialPortal.portal == portal))
-
-
-@_con_base
-def ver_credencial(actor, portal):
-    """Solo si hay cuenta y con qué usuario: la contraseña nunca sale del servidor."""
-    with _sesion() as s:
-        c = _credencial(s, actor, portal)
-    return {"configurada": c is not None, "usuario": c.usuario if c else ""}
-
-
-@_con_base
-def guardar_credencial(actor, portal, usuario, password):
-    cifrada = _fernet().encrypt(password.encode()).decode()
-    with _sesion() as s:
-        c = _credencial(s, actor, portal)
-        if c is None:
-            s.add(CredencialPortal(usuario_id=actor.id, portal=portal, usuario=usuario,
-                                   password_cifrada=cifrada))
-        else:
-            c.usuario = usuario
-            c.password_cifrada = cifrada
-        s.commit()
-    return {"configurada": True, "usuario": usuario}
-
-
-@_con_base
-def borrar_credencial(actor, portal):
-    with _sesion() as s:
-        c = _credencial(s, actor, portal)
-        if c is not None:
-            s.delete(c)
-            s.commit()
-
-
-@_con_base
-def credencial_para_facturar(actor, portal):
-    """(usuario, contraseña) del actor, o None si no guardó cuenta."""
-    with _sesion() as s:
-        c = _credencial(s, actor, portal)
-    if c is None:
-        return None
-    try:
-        return c.usuario, _fernet().decrypt(c.password_cifrada.encode()).decode()
-    except InvalidToken:
-        raise ErrorCuenta(409, "No se pudo leer tu cuenta de OXXO (cambió la clave del servidor). "
-                               "Vuelve a escribirla en Datos fiscales.")

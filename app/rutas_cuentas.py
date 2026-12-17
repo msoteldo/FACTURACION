@@ -25,12 +25,6 @@ class Invitacion(BaseModel):
     admin: bool = False
 
 
-class CuentaPortal(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True)
-    usuario: str = Field(..., min_length=1, max_length=254)
-    password: str = Field(..., min_length=1, max_length=200)
-
-
 class CambioActivo(BaseModel):
     activo: bool
 
@@ -125,26 +119,6 @@ def crear_router(actor_actual, solo_admin, obtener_api_key, datos_actuales):
     @router.post("/perfiles/{perfil_id}/predeterminado", dependencies=[Depends(multi_requerido)])
     def predeterminado(perfil_id: int, actor: Actor = Depends(actor_actual)):
         return _llamar(cuentas.marcar_predeterminado, actor, perfil_id)
-
-    # ------------------------------------------------------------ cuentas de portal (OXXO)
-
-    def _portal(portal):
-        if portal not in cuentas.PORTALES:
-            raise HTTPException(404, "Portal no encontrado.")
-        return portal
-
-    @router.get("/credenciales/{portal}", dependencies=[Depends(multi_requerido)])
-    def ver_credencial(portal: str, actor: Actor = Depends(actor_actual)):
-        return _llamar(cuentas.ver_credencial, actor, _portal(portal))
-
-    @router.put("/credenciales/{portal}", dependencies=[Depends(multi_requerido)])
-    def guardar_credencial(portal: str, body: CuentaPortal, actor: Actor = Depends(actor_actual)):
-        """Guarda la cuenta del usuario en el portal (la contraseña, cifrada). Nunca se devuelve."""
-        return _llamar(cuentas.guardar_credencial, actor, _portal(portal), body.usuario, body.password)
-
-    @router.delete("/credenciales/{portal}", status_code=204, dependencies=[Depends(multi_requerido)])
-    def borrar_credencial(portal: str, actor: Actor = Depends(actor_actual)):
-        _llamar(cuentas.borrar_credencial, actor, _portal(portal))
 
     # ------------------------------------------------------------ administración
 

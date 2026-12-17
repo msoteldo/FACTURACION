@@ -255,63 +255,19 @@ def test_trabajos_aislados_por_usuario():
 OXXO = {"fecha": "2026-12-01", "folio": "1", "id_venta": "A1", "total": 10, "uso_cfdi": "G01"}
 
 
-def test_oxxo_pide_la_cuenta_del_usuario():
+def test_oxxo_como_invitado_para_otros_usuarios():
+    """La cuenta de OXXO del servidor es del dueño; los demás facturan OXXO sin sesión."""
     admin = activar()
     c = usuario(admin, "a@example.com")
     c.post("/perfiles", headers=FETCH, json=PERFIL)
-    r = c.post("/facturas/oxxo", headers=FETCH, json=OXXO)
-    assert r.status_code == 409 and "cuenta de OXXO" in r.json()["detail"]
-
-
-def test_cuenta_de_oxxo_cifrada_y_por_usuario():
-    admin = activar()
-    a = usuario(admin, "a@example.com")
-    b = usuario(admin, "b@example.com")
-    a.post("/perfiles", headers=FETCH, json=PERFIL)
-    assert a.get("/credenciales/oxxo").json() == {"configurada": False, "usuario": ""}
-    r = a.put("/credenciales/oxxo", headers=FETCH, json={"usuario": "a@oxxo.mx", "password": "clave-oxxo-1"})
-    assert r.json() == {"configurada": True, "usuario": "a@oxxo.mx"}
-    assert "clave-oxxo-1" not in a.get("/credenciales/oxxo").text
-    with cuentas.db.nueva_sesion() as s:
-        guardada = s.scalar(cuentas.select(cuentas.CredencialPortal))
-    assert guardada.password_cifrada and "clave-oxxo-1" not in guardada.password_cifrada
-    # Cada quien ve solo la suya.
-    assert b.get("/credenciales/oxxo").json()["configurada"] is False
     try:
-        t = a.post("/facturas/oxxo", headers=FETCH, json=OXXO).json()
-        assert main.gestor.obtener(t["id"]).credenciales == ("a@oxxo.mx", "clave-oxxo-1")
-        assert "clave-oxxo-1" not in str(a.get(f"/facturas/{t['id']}").json())
+        r = c.post("/facturas/oxxo", headers=FETCH, json=OXXO)
+        assert r.status_code == 202
+        assert main.gestor.obtener(r.json()["id"]).cuenta_oxxo is False
+        r = admin.post("/facturas/oxxo", headers=FETCH, json=OXXO)
+        assert main.gestor.obtener(r.json()["id"]).cuenta_oxxo is True
     finally:
         cancelar_todo()
-    assert a.delete("/credenciales/oxxo", headers=FETCH).status_code == 204
-    assert a.get("/credenciales/oxxo").json()["configurada"] is False
-    assert a.get("/credenciales/walmart").status_code == 404
-
-
-def test_admin_sin_cuenta_propia_usa_la_del_servidor():
-    admin = activar()
-    try:
-        t = admin.post("/facturas/oxxo", headers=FETCH, json=OXXO).json()
-        assert main.gestor.obtener(t["id"]).credenciales is None
-    finally:
-        cancelar_todo()
-
-
-def test_sin_clave_de_cifrado_no_se_guarda(monkeypatch):
-    admin = activar()
-    monkeypatch.delenv("CLAVE_CIFRADO")
-    r = admin.put("/credenciales/oxxo", headers=FETCH, json={"usuario": "x", "password": "y"})
-    assert r.status_code == 503 and "CLAVE_CIFRADO" in r.json()["detail"]
-
-
-def test_si_cambia_la_clave_de_cifrado_pide_volver_a_escribirla(monkeypatch):
-    admin = activar()
-    a = usuario(admin, "a@example.com")
-    a.post("/perfiles", headers=FETCH, json=PERFIL)
-    a.put("/credenciales/oxxo", headers=FETCH, json={"usuario": "a@oxxo.mx", "password": "clave-oxxo-1"})
-    monkeypatch.setenv("CLAVE_CIFRADO", "otra-clave-de-cifrado-distinta-de-32-caracteres")
-    r = a.post("/facturas/oxxo", headers=FETCH, json=OXXO)
-    assert r.status_code == 409 and "Vuelve a escribirla" in r.json()["detail"]
 
 
 def test_datos_del_dueno_para_telegram():

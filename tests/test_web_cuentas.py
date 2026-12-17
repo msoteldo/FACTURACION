@@ -46,13 +46,6 @@ def test_activar_invitar_y_primer_acceso(base_sqlite, pagina_con_sesion, app_url
     otro.goto(app_url + "#/nueva")
     expect(otro.get_by_label("Facturar a (RFC)")).to_have_value(re.compile(r"\d+"))
     expect(otro.get_by_role("button", name="OXXO")).to_be_visible()
-    # Guarda su cuenta de OXXO; la contraseña no se vuelve a mostrar.
-    otro.goto(app_url + "#/perfil")
-    otro.get_by_label("Usuario de OXXO").fill("contador@oxxo.mx")
-    otro.get_by_label("Contraseña de OXXO").fill("clave-oxxo-1")
-    otro.get_by_role("button", name="Guardar cuenta").click()
-    expect(otro.get_by_text("Facturas de OXXO con la cuenta contador@oxxo.mx.")).to_be_visible()
-    expect(otro.get_by_label("Contraseña de OXXO")).to_have_value("")
     otro.context.close()
 
 
