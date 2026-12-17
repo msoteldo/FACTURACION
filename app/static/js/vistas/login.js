@@ -4,6 +4,11 @@ import { el } from "../dom.js";
 import { reproducir } from "../movimiento.js";
 
 export function montar(contenedor) {
+  // Con cuentas de usuario se pide también el correo; el campo aparece al saber el modo.
+  // Sin required mientras está oculto: un campo oculto obligatorio bloquea el envío del formulario.
+  const correo = el("input", { id: "email", type: "email", autocomplete: "username" });
+  const campoCorreo = el("div", { clase: "campo", hidden: true }, el("label", { for: "email" }, "Correo"), correo);
+  let multiusuario = false;
   const campo = el("input", { id: "password", type: "password", autocomplete: "current-password", required: true });
   const error = el("p", { clase: "ayuda error", role: "alert", id: "password-error" });
   const boleto = el("form", { clase: "boleto ticket-termico", on: { submit: entrar }, "aria-labelledby": "titulo-login" },
@@ -12,6 +17,7 @@ export function montar(contenedor) {
       el("small", {}, "ACCESO · FACTURACIÓN CFDI 4.0")),
     el("hr", { clase: "corte" }),
     el("h1", { id: "titulo-login" }, "Entra a tu cuenta"),
+    campoCorreo,
     el("div", { clase: "campo" }, el("label", { for: "password" }, "Contraseña"), campo, error),
     el("button", { type: "submit", clase: "btn" }, "Entrar"),
     el("hr", { clase: "corte" }),
@@ -23,14 +29,21 @@ export function montar(contenedor) {
     el("p", { clase: "debajo" }, "¿Primera vez aquí? ", el("a", { href: "/" }, "Conoce TicketIA"))));
   campo.setAttribute("aria-describedby", "password-error");
   campo.focus({ preventScroll: true });
+  api("GET", "/sesion/modo").then((r) => {
+    multiusuario = r.multiusuario;
+    campoCorreo.hidden = !multiusuario;
+    correo.required = multiusuario;
+    if (multiusuario && !campo.value) correo.focus({ preventScroll: true });
+  }).catch(() => { /* sin respuesta: se intenta como antes */ });
 
   async function entrar(evento) {
     evento.preventDefault();
     error.textContent = "";
     try {
-      await api("POST", "/sesion", { password: campo.value });
+      await api("POST", "/sesion", multiusuario ? { email: correo.value, password: campo.value } : { password: campo.value });
     } catch (e) {
-      error.textContent = e.status === 401 ? "Contraseña incorrecta." : e.message;
+      error.textContent = e.status === 401
+        ? (multiusuario ? "Correo o contraseña incorrectos." : "Contraseña incorrecta.") : e.message;
       reproducir(clip, "temblar");
       campo.select();
       return;

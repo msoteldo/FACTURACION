@@ -69,8 +69,9 @@ def _limpiar_directorio():
 @pytest.fixture
 def base_sqlite(tmp_path):
     """Base SQLite temporal con las tablas creadas; al terminar se vuelve a 'sin base'."""
-    from app import db
+    from app import cuentas, db
     from app.perfil import Base
+    cuentas._cache["motor"] = None
     db.iniciar(f"sqlite:///{tmp_path}/t.db")
     Base.metadata.create_all(db.motor())
     yield

@@ -1,5 +1,7 @@
 # Multiusuario (paso 1 hacia SaaS): plan de implementación
 
+> **Reemplazado** por `docs/superpowers/specs/2026-12-17-cuentas-usuario-design.md` (diciembre de 2026). Este plan es anterior a la webapp y la base de datos.
+
 > **Para agentes:** SUB-SKILL REQUERIDA: usa superpowers:subagent-driven-development (recomendado) o superpowers:executing-plans para implementar este plan tarea por tarea. Los pasos usan casillas (`- [ ]`) para el seguimiento.
 
 **Objetivo:** que un mismo despliegue atienda a varios usuarios, cada uno con sus datos fiscales, sus credenciales de portal y sus trabajos. Ningún usuario debe poder ver nada de otro.

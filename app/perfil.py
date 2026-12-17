@@ -106,13 +106,24 @@ class PerfilEntrada(BaseModel):
 router = APIRouter(tags=["perfil"])
 
 
+def _solo_un_usuario():
+    from . import cuentas  # aquí y no arriba: cuentas importa este módulo
+    try:
+        multi = cuentas.multiusuario()
+    except cuentas.BaseNoDisponible as e:
+        raise HTTPException(503, str(e))
+    if multi:
+        raise HTTPException(409, "Con cuentas de usuario, los datos fiscales se manejan en /perfiles.")
+
+
 def _respuesta(datos, origen):
     return {"origen": origen, "datos": dataclasses.asdict(datos), "faltantes": datos.faltantes()}
 
 
 @router.get("/perfil")
 def ver_perfil():
-    """Datos fiscales vigentes y de dónde salen ("base" o "entorno")."""
+    """Datos fiscales vigentes y de dónde salen ("base" o "entorno"). Solo sin cuentas de usuario."""
+    _solo_un_usuario()
     try:
         return _respuesta(obtener_datos(), origen_actual())
     except PerfilNoDisponible as e:
@@ -122,6 +133,7 @@ def ver_perfil():
 @router.put("/perfil")
 def guardar_perfil(body: PerfilEntrada):
     """Guarda los datos fiscales; aplican a las facturas que se creen después."""
+    _solo_un_usuario()
     if not db.configurada():
         raise HTTPException(503, "Configura DATABASE_URL para editar los datos desde la web.")
     campos = body.model_dump()

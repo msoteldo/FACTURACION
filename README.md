@@ -23,6 +23,8 @@ app/
   main.py            API FastAPI
   db.py, perfil.py   datos fiscales editables en Postgres (Neon); sin base se usan los del entorno
   sesion.py          login de la webapp: cookie firmada con una clave derivada de API_KEY
+  cuentas.py         cuentas de usuario: usuarios, enlaces de invitación y varios RFC por usuario
+  rutas_cuentas.py   rutas de cuentas: alta inicial, enlaces, /perfiles y /admin/usuarios
   static/            landing (index.html) y app (app/, js/, css/): HTML + JS en módulos, sin build
 migraciones/         migraciones de Alembic (se aplican al arrancar si hay DATABASE_URL)
 tests/               pruebas contra un portal simulado (tests/mock_portal) con Chromium headless
@@ -32,7 +34,8 @@ scripts_locales/     scripts originales para uso en local (navegador visible, in
 ## Webapp: TicketIA
 
 - **`/`** es la landing pública: qué hace TicketIA, cómo funciona y el botón "Entrar".
-- **`/app/`** es la app. La contraseña es la `API_KEY`. Los enlaces viejos `/#/trabajo/<id>` redirigen solos.
+- **`/app/`** es la app. Sin cuentas de usuario, la contraseña es la `API_KEY`; con cuentas, se entra
+  con correo y contraseña (ver "Cuentas de usuario"). Los enlaces viejos `/#/trabajo/<id>` redirigen solos.
 
 Pantallas de la app:
 
@@ -50,6 +53,23 @@ verificado por `tests/test_contraste.py`), fuentes Instrument Sans e IBM Plex Mo
 `app/static/fuentes/` (licencia OFL). Las animaciones solo usan `transform` y `opacity` y se apagan
 con "reducir movimiento" del sistema. La sesión dura 12 h; cambiar la `API_KEY` cierra todas las sesiones.
 
+## Cuentas de usuario
+
+Con `DATABASE_URL`, el dueño puede activar las cuentas desde el aviso de la app ("Activa las
+cuentas de usuario"): crea su cuenta de administrador con correo y contraseña, y sus datos
+fiscales actuales pasan a ser su primer RFC. Desde ese momento:
+
+- Se entra con correo y contraseña. La `API_KEY` ya no sirve como contraseña web, pero el header
+  `X-API-Key` y el bot de Telegram siguen funcionando como la cuenta del administrador.
+- Solo hay registro por invitación: en **Usuarios**, el admin escribe el correo y la app da un enlace
+  de un solo uso (vence en 7 días) que se manda a mano. La persona lo abre y elige su contraseña.
+  Si la olvida, el admin genera otro enlace ("Restablecer contraseña"); usarlo cierra sus sesiones.
+- Cada usuario tiene sus RFC (uno predeterminado) y solo ve sus facturas: el trabajo o el RFC de
+  otro responde 404, como si no existiera. Un usuario desactivado no puede entrar.
+- OXXO usa la cuenta del dueño, así que solo los administradores lo ven. Walmart y HEB, todos.
+- Las contraseñas se guardan con scrypt (mínimo 10 caracteres); el enlace va en el fragmento de la
+  URL y se manda en el cuerpo de la petición, así que no queda en los logs del servidor.
+
 ## Cómo se usa la API
 
 Todas las rutas, excepto `/salud`, `/` y `POST /sesion`, requieren el header `X-API-Key` o la
@@ -60,13 +80,21 @@ cookie de sesión de la webapp. En `/docs` está Swagger UI (botón **Authorize*
 | GET | `/salud` | health check de Render |
 | GET | `/configuracion` | qué variables faltan (sin mostrar valores) |
 | POST | `/tickets/extraer` | multipart `foto` -> TC, TR, total, `forma_pago_sat_sugerida`, `requiere_revision` |
-| POST | `/facturas` | inicia un trabajo: `tc`, `tr`, `uso_cfdi` (G01/G03), `forma_pago` (01 efectivo/04/28/05), `metodo_entrega` (email —por defecto— o descarga), `correo_alterno` |
+| POST | `/facturas` | inicia un trabajo: `tc`, `tr`, `uso_cfdi` (G01/G03), `forma_pago` (01 efectivo/04/28/05), `metodo_entrega` (email —por defecto— o descarga), `correo_alterno`; con cuentas, `perfil_id` opcional (sin él, el RFC predeterminado) |
 | GET | `/facturas/{id}` | estado, pregunta vigente, eventos, capturas y archivos |
 | POST | `/facturas/{id}/respuesta` | `{"pregunta_id": n, "respuesta": "<una de las opciones>"}` |
 | POST | `/facturas/{id}/cancelar` | cancela (solo antes del clic en Facturar) |
 | GET | `/facturas/{id}/archivos/{nombre}` | descarga XML/PDF o capturas `.png` |
-| POST / DELETE | `/sesion` | login de la webapp (`{"password": "<API_KEY>"}`) y salir |
-| GET / PUT | `/perfil` | datos fiscales vigentes (`origen`: `base` o `entorno`) y editarlos (requiere `DATABASE_URL`) |
+| POST / DELETE | `/sesion` | login de la webapp (`{"password": "<API_KEY>"}`, o `{"email", "password"}` con cuentas) y salir |
+| GET | `/sesion/modo` | público: `{"multiusuario": bool}` (la pantalla de login lo usa para pedir el correo) |
+| GET / PUT | `/perfil` | sin cuentas: datos fiscales vigentes (`origen`: `base` o `entorno`) y editarlos (requiere `DATABASE_URL`) |
+| GET / POST | `/perfiles` | con cuentas: RFC del usuario y agregar uno (`nombre` + datos fiscales) |
+| PUT / DELETE | `/perfiles/{id}` | editar o borrar un RFC; `POST /perfiles/{id}/predeterminado` lo marca por defecto |
+| POST | `/cuenta/inicial` | activa las cuentas: crea la primera cuenta (admin); solo el dueño y una sola vez |
+| POST | `/enlaces/ver`, `/enlaces/usar` | públicos: revisar un enlace de invitación y elegir contraseña con él |
+| GET / POST | `/admin/usuarios` | admin: lista de cuentas e invitar (`{"email", "admin"}` -> enlace de 7 días) |
+| POST | `/admin/usuarios/{id}/enlace` | admin: enlace nuevo para elegir contraseña (olvido o invitación vencida) |
+| PATCH | `/admin/usuarios/{id}` | admin: `{"activo": false}` desactiva la cuenta y cierra sus sesiones |
 | POST | `/diagnostico/portal` | abre el portal en headless y lista campos (equivale a `--inspect`) |
 
 Estados de un trabajo: `en_cola` -> `ejecutando` <-> `esperando_respuesta` -> `completado` | `cancelado` | `error`.

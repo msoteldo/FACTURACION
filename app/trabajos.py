@@ -68,6 +68,7 @@ class Trabajo:
         self.facturado = False            # True en cuanto se dio el clic irreversible
         self.origen = None                # quién lo pidió (p. ej. {"chat": id} de Telegram)
         self.datos = None                 # DatosFiscales vigentes al crearlo; no cambian después
+        self.usuario_id = None            # dueño del trabajo (None = modo de un solo usuario)
         self._respuesta = None
         self._hay_respuesta = threading.Event()
         self._cancelar = threading.Event()
@@ -152,11 +153,13 @@ class InteraccionTrabajo:
 
 
 class GestorTrabajos:
-    def __init__(self, ajustes, obtener_datos):
+    def __init__(self, ajustes, obtener_datos, id_dueno=lambda: None):
         self.ajustes = ajustes
-        # Se llama al crear cada trabajo: así un cambio en los datos fiscales (p. ej. desde
-        # la web) aplica a la siguiente factura sin reiniciar. Puede lanzar PerfilNoDisponible.
+        # Datos y usuario del dueño del servicio, para los trabajos que no traen los suyos
+        # (bot de Telegram, API_KEY). Se llaman al crear cada trabajo: así un cambio en los
+        # datos fiscales aplica a la siguiente factura sin reiniciar.
         self.obtener_datos = obtener_datos
+        self.id_dueno = id_dueno
         # Objetos con on_pregunta(t) y on_fin(t) (p. ej. el bot de Telegram).
         self.oyentes = []
         self.trabajos = {}
@@ -166,16 +169,21 @@ class GestorTrabajos:
 
     # ------------------------------------------------------------- API pública
 
-    def crear(self, tipo, solicitud=None, origen=None):
+    def crear(self, tipo, solicitud=None, origen=None, usuario_id=None, datos=None):
+        """Sin `datos`, el trabajo es del dueño del servicio."""
         self.limpiar_viejos()
-        datos = self.obtener_datos()
+        if datos is None:
+            datos = self.obtener_datos()
+            usuario_id = self.id_dueno()
         if tipo == "factura" and datos.faltantes():
             raise DatosIncompletos(datos.faltantes())
         with self._lock:
             if solicitud is not None:
                 for t in self.trabajos.values():
                     # Dos trabajos del mismo tipo para el mismo ticket a la vez no tienen sentido.
+                    # El candado es por usuario: el ticket de otro usuario no bloquea ni se revela.
                     if (t.tipo == tipo and t.estado in ACTIVOS and t.solicitud is not None
+                            and t.usuario_id == usuario_id
                             and t.solicitud.tc == solicitud.tc):
                         raise TrabajoDuplicado(
                             f"Ya hay un trabajo de tipo '{tipo}' activo para ese TC: {t.id} "
@@ -184,6 +192,7 @@ class GestorTrabajos:
             t = Trabajo(tipo, solicitud, self.ajustes.dir_trabajos)
             t.origen = origen  # antes de arrancar el hilo, para que los oyentes lo vean
             t.datos = datos
+            t.usuario_id = usuario_id
             self.trabajos[t.id] = t
         threading.Thread(target=self._correr, args=(t,), daemon=True, name=f"trabajo-{t.id}").start()
         return t

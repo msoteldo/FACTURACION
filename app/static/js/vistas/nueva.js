@@ -1,6 +1,7 @@
 // Nueva factura: foto -> datos leídos por Gemini -> formulario editable -> crear trabajo.
 import { api } from "../api.js";
 import { el, icono, vaciar } from "../dom.js";
+import { cuenta } from "../estado.js";
 import { reproducir } from "../movimiento.js";
 
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -88,7 +89,9 @@ export function montar(contenedor) {
   const errorFoto = el("p", { clase: "ayuda error", role: "alert" });
 
   // ---- formulario
-  const chips = Object.entries(COMERCIOS).map(([valor, texto]) => el("button", {
+  // La cuenta de OXXO es la del dueño: solo los administradores la usan.
+  const disponibles = Object.entries(COMERCIOS).filter(([valor]) => valor !== "oxxo" || cuenta.admin);
+  const chips = disponibles.map(([valor, texto]) => el("button", {
     type: "button", clase: "chip", "aria-pressed": "false", "data-comercio": valor,
     on: { click: () => elegirComercio(valor) },
   }, texto));
@@ -96,7 +99,12 @@ export function montar(contenedor) {
   const campos = el("div", { clase: "rejilla campos" });
   const error = el("div", { clase: "error", role: "alert" });
   const boton = el("button", { type: "submit", clase: "btn", disabled: true }, "Facturar");
+  // Con cuentas de usuario se elige el RFC con el que se factura.
+  const rfc = el("select", { id: "campo-perfil", name: "perfil_id" });
+  const filaRfc = el("div", { clase: "campo", hidden: true }, el("label", { for: "campo-perfil" }, "Facturar a (RFC)"), rfc);
+  let sinRfc = false;
   const formulario = el("form", { clase: "tarjeta formulario-ticket", novalidate: true, on: { submit: facturar } },
+    filaRfc,
     el("div", {}, el("span", { clase: "label", id: "etiqueta-comercio" }, "Comercio"),
       el("div", { clase: "chips", role: "group", "aria-labelledby": "etiqueta-comercio" }, chips)),
     advertencias, campos, error,
@@ -111,6 +119,26 @@ export function montar(contenedor) {
         el("div", { clase: "zona-contenedor" }, zona, estadoFoto), errorFoto),
       formulario));
   pintarCampos();
+  if (cuenta.multiusuario) cargarRfc();
+
+  async function cargarRfc() {
+    let perfiles = [];
+    try {
+      perfiles = await api("GET", "/perfiles");
+    } catch {
+      return;                           // al facturar, el servidor usa el predeterminado
+    }
+    filaRfc.hidden = false;
+    if (!perfiles.length) {
+      sinRfc = true;
+      vaciar(filaRfc, el("div", { clase: "aviso" }, icono("info"),
+        el("span", {}, "Agrega tu RFC antes de facturar. "), el("a", { href: "#/perfil" }, "Ir a datos fiscales")));
+      pintarCampos();
+      return;
+    }
+    vaciar(rfc, perfiles.map((p) => el("option", { value: String(p.id), selected: p.predeterminado },
+      `${p.nombre} · ${p.datos.rfc}`)));
+  }
 
   function abrir() {
     foto.click();
@@ -171,8 +199,12 @@ export function montar(contenedor) {
       estadoTexto.textContent = "Ticket leído";
     }
     zona.classList.remove("leyendo");
-    elegirComercio(COMERCIOS[leido.comercio_clave] ? leido.comercio_clave : "");
+    const disponible = disponibles.some(([valor]) => valor === leido.comercio_clave);
+    elegirComercio(disponible ? leido.comercio_clave : "");
     if (leido.comercio_clave === "otro") error.textContent = "Comercio no soportado; elige uno o captura a mano.";
+    else if (leido.comercio_clave && COMERCIOS[leido.comercio_clave] && !disponible) {
+      error.textContent = `${COMERCIOS[leido.comercio_clave]} todavía no está disponible para tu cuenta.`;
+    }
     if (comercio) reproducir(campos, "llenar");
   }
 
@@ -187,7 +219,7 @@ export function montar(contenedor) {
     vaciar(advertencias, lista.length
       ? el("div", { clase: "advertencia" }, icono("alerta"), el("ul", { clase: "advertencias" }, lista)) : null);
     const definicion = CAMPOS[comercio];
-    boton.disabled = !definicion;
+    boton.disabled = !definicion || sinRfc;
     if (!definicion) {
       vaciar(campos, el("p", { clase: "tenue campos-vacio" }, "Elige el comercio o sube la foto para ver los campos."));
       return;
@@ -222,6 +254,7 @@ export function montar(contenedor) {
       }
       cuerpo[id] = tipoCampo === "number" ? Number(control.value) : control.value.trim();
     }
+    if (cuenta.multiusuario && rfc.value) cuerpo.perfil_id = Number(rfc.value);
     boton.disabled = true;
     try {
       const t = await api("POST", RUTAS[comercio], cuerpo);
